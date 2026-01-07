@@ -9,7 +9,12 @@ import {
     createRootRoute,
 } from '@tanstack/react-router';
 import { Dashboard } from './features/Dashboard';
+import { Login } from './features/Login';
+import { Register } from './features/Register';
+import { Profile } from './features/Profile';
 import { Layout } from './components/Layout';
+import { AuthProvider } from './context/AuthContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
 
 const queryClient = new QueryClient();
 
@@ -22,10 +27,36 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
-    component: Dashboard,
+    component: () => (
+        <ProtectedRoute>
+            <Dashboard />
+        </ProtectedRoute>
+    ),
 });
 
-const routeTree = rootRoute.addChildren([indexRoute]);
+const loginRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login',
+    component: Login,
+});
+
+const registerRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/register',
+    component: Register,
+});
+
+const profileRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/profile',
+    component: () => (
+        <ProtectedRoute>
+            <Profile />
+        </ProtectedRoute>
+    ),
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, loginRoute, registerRoute, profileRoute]);
 
 const router = createRouter({ routeTree });
 
@@ -38,7 +69,9 @@ declare module '@tanstack/react-router' {
 function App() {
     return (
         <QueryClientProvider client={queryClient}>
-            <RouterProvider router={router} />
+            <AuthProvider>
+                <RouterProvider router={router} />
+            </AuthProvider>
         </QueryClientProvider>
     );
 }

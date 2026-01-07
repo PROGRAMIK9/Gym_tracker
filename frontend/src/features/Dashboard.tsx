@@ -1,66 +1,99 @@
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { fetchUsers, fetchPlans, logAttendance } from '../lib/api';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { fetchPlans, logAttendance, getAttendanceHistory, checkTodayAttendance, getStats } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { ActivityHeatmap } from '../components/ActivityHeatmap';
+import { StreakStats } from '../components/StreakStats';
 
 export function Dashboard() {
-    const { data: users, isLoading: usersLoading } = useQuery({
-        queryKey: ['users'],
-        queryFn: fetchUsers,
-    });
+    const { user } = useAuth();
+    const queryClient = useQueryClient();
 
     const { data: plans, isLoading: plansLoading } = useQuery({
         queryKey: ['plans'],
         queryFn: fetchPlans,
+        enabled: !!user,
+    });
+
+    const { data: attendanceHistory = [], isLoading: historyLoading } = useQuery({
+        queryKey: ['attendance', user?.id],
+        queryFn: () => getAttendanceHistory(user!.id),
+        enabled: !!user,
+    });
+
+    const { data: todayCheck, isLoading: todayLoading } = useQuery({
+        queryKey: ['todayAttendance', user?.id],
+        queryFn: () => checkTodayAttendance(user!.id),
+        enabled: !!user,
+    });
+
+    const { data: stats, isLoading: statsLoading } = useQuery({
+        queryKey: ['stats', user?.id],
+        queryFn: () => getStats(user!.id),
+        enabled: !!user,
     });
 
     const attendanceMutation = useMutation({
         mutationFn: logAttendance,
         onSuccess: () => {
-            alert('Attendance logged!');
+            queryClient.invalidateQueries({ queryKey: ['attendance', user?.id] });
+            queryClient.invalidateQueries({ queryKey: ['todayAttendance', user?.id] });
+            queryClient.invalidateQueries({ queryKey: ['stats', user?.id] });
         },
-        onError: () => {
-            alert('Failed to log attendance');
-        }
     });
 
-    if (usersLoading || plansLoading) return <div className="p-8 text-center text-gray-500">Loading...</div>;
+    const handleCheckIn = () => {
+        const today = new Date().toISOString().split('T')[0];
+        attendanceMutation.mutate(today);
+    };
+
+    const isLoading = plansLoading || historyLoading || todayLoading || statsLoading;
+    const loggedToday = todayCheck?.loggedToday || false;
+
+    if (isLoading) return <div className="p-8 text-center text-gray-500">Loading...</div>;
+
+    if (!user) return null;
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
-            <section>
-                <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-2xl font-bold tracking-tight text-gray-900">Users</h2>
+            {/* Welcome Section */}
+            <div className="flex items-center justify-between">
+                <div>
+                    <h1 className="text-3xl font-bold text-gray-900">Welcome back, {user.name}!</h1>
+                    <p className="text-gray-500 mt-1">Track your fitness journey and stay consistent</p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {Array.isArray(users) && users.map((user) => (
-                        <div key={user.id} className="group relative border border-gray-200 p-6 rounded-xl bg-white shadow-sm hover:shadow-md transition-all hover:border-blue-200">
-                            <div className="flex justify-between items-start mb-4">
-                                <div>
-                                    <h3 className="font-semibold text-lg text-gray-900">{user.name}</h3>
-                                    <p className="text-sm text-gray-500">Target: {user.target_frequency_per_week} / week</p>
-                                </div>
-                                <div className="h-8 w-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">
-                                    {user.name.charAt(0)}
-                                </div>
-                            </div>
-                            <button
-                                onClick={() => attendanceMutation.mutate({
-                                    user_id: user.id,
-                                    date: new Date().toISOString().split('T')[0]
-                                })}
-                                className="w-full bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-800 active:scale-95 transition-all"
-                            >
-                                Log Attendance
-                            </button>
-                        </div>
-                    ))}
-                    {(!users || users.length === 0) && (
-                        <p className="text-gray-500 col-span-full">No users found.</p>
-                    )}
-                </div>
-            </section>
+            </div>
 
+            {/* Check-in Button */}
+            <div className="bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl p-6 text-white">
+                <div className="flex items-center justify-between">
+                    <div>
+                        <h2 className="text-2xl font-bold">Daily Check-In</h2>
+                        <p className="text-blue-100 mt-1">
+                            {loggedToday ? "You've already checked in today! 🎉" : "Did you work out today?"}
+                        </p>
+                    </div>
+                    <button
+                        onClick={handleCheckIn}
+                        disabled={loggedToday || attendanceMutation.isPending}
+                        className={`px-8 py-4 rounded-lg font-bold text-lg transition-all ${loggedToday
+                                ? 'bg-white/20 cursor-not-allowed'
+                                : 'bg-white text-blue-600 hover:bg-blue-50 active:scale-95'
+                            }`}
+                    >
+                        {loggedToday ? '✓ Checked In' : attendanceMutation.isPending ? 'Logging...' : 'Check In'}
+                    </button>
+                </div>
+            </div>
+
+            {/* Streak Stats */}
+            {stats && <StreakStats stats={stats} targetFrequency={user.target_frequency_per_week} />}
+
+            {/* Activity Heatmap */}
+            <ActivityHeatmap attendanceDates={attendanceHistory} />
+
+            {/* Workout Plans */}
             <section>
-                <h2 className="text-2xl font-bold mb-4 tracking-tight text-gray-900">Workout Plans</h2>
+                <h2 className="text-2xl font-bold mb-4 tracking-tight text-gray-900">Your Workout Plans</h2>
                 <div className="grid gap-6 md:grid-cols-1">
                     {Array.isArray(plans) && plans.map((plan) => (
                         <div key={plan.id} className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
@@ -84,6 +117,9 @@ export function Dashboard() {
                             </div>
                         </div>
                     ))}
+                    {(!plans || plans.length === 0) && (
+                        <p className="text-gray-500 text-center py-8">No workout plans yet. Create one to get started!</p>
+                    )}
                 </div>
             </section>
         </div>
